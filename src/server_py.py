@@ -63,12 +63,9 @@ def main():
         fp.close()
         return 1
     
-    print(f"Server listening on port {PORT}...")
-    print("Waiting for client connection...")
-    
     # Receive initial handshake packet with file size
     try:
-        data, client_addr = sockfd.recvfrom(1024)
+        data, client_addr = sockfd.recvfrom(65535)  # Max UDP packet size
     except socket.error as e:
         print(f"Failed to receive handshake: {e}")
         sockfd.close()
@@ -86,8 +83,8 @@ def main():
         fp.close()
         return 1
     
-    print(f"Received handshake. Expected file size: {expected_file_size} bytes")
-    print("Starting file transfer...")
+    # Set socket timeout AFTER handshake to handle incomplete batches
+    sockfd.settimeout(0.5)  # 500ms timeout
     
     # Receive file data in batches
     while True:
@@ -97,13 +94,16 @@ def main():
         else:
             packets_in_batch = 1
         
-        print(f"Expecting batch of {packets_in_batch} packet(s)...")
-        
         # Receive the expected number of packets in this batch
         received_in_batch = 0
         for i in range(packets_in_batch):
             try:
-                data, _ = sockfd.recvfrom(1024)
+                data, _ = sockfd.recvfrom(65535)  # Max UDP packet size
+            except socket.timeout:
+                # Timeout means no more packets in this batch
+                # This is normal for the last incomplete batch
+                # Break but still send ACK for packets received so far
+                break
             except socket.error as e:
                 print(f"Receive error: {e}")
                 sockfd.close()
@@ -111,26 +111,21 @@ def main():
                 return 1
             
             if len(data) == 0:
-                print("Connection closed")
-                received_in_batch = 0
                 break
             
             # Start timer on first packet received
             if not transfer_started:
-                start_time = time.time()
+                start_time = time.perf_counter()
                 transfer_started = True
-                print("Transfer started...")
             
             # Unpack packet: seq_num (1 byte), len (4 bytes), data (100 bytes)
             pkt_seq_num = struct.unpack('B', data[0:1])[0]
             data_len = struct.unpack('!I', data[1:5])[0]
             pkt_data = data[5:5+data_len]
             
-            print(f"Received packet {total_packets + 1} (seq: {pkt_seq_num}, len: {data_len})")
-            
             # Check sequence number
             if pkt_seq_num != expected_seq:
-                print(f"Warning: Expected seq {expected_seq}, got {pkt_seq_num}")
+                pass  # Silently handle sequence mismatch
             
             # Write data to file
             try:
@@ -148,18 +143,14 @@ def main():
             
             # Check if we've received all expected bytes
             if total_bytes >= expected_file_size:
-                print(f"Received all expected bytes ({total_bytes}/{expected_file_size})")
                 break
         
         # If we didn't receive any packets, transfer is complete
         if received_in_batch == 0:
-            print("No more packets received. Transfer complete.")
             break
         
         # Check if we've received all expected bytes
         if total_bytes >= expected_file_size:
-            print("All data received. Transfer complete.")
-            
             # Send final ACK
             ack_pkt = struct.pack('BB', 1, received_in_batch)
             sockfd.sendto(ack_pkt, client_addr)
@@ -175,31 +166,23 @@ def main():
             fp.close()
             return 1
         
-        print(f"Sent ACK: seq_num=1, len_rcvd={received_in_batch}\n")
-        
         # Update batch size for next iteration (if varying)
         if IS_VARYING_BATCH_SIZE:
             current_batch_size += 1
             if current_batch_size > MAX_BATCH_SIZE:
                 current_batch_size = 1
     
-    print(f"File transfer complete. Total packets received: {total_packets}")
-    print("File saved as: my_received_file.txt\n")
-    
     # Calculate and display statistics
-    end_time = time.time()
+    end_time = time.perf_counter()
     transfer_time = end_time - start_time
+    throughput = (total_bytes * 8.0) / transfer_time
     
-    data_rate_mbps = (total_bytes * 8.0) / (transfer_time * 1000000.0)
-    throughput_kbps = (total_bytes * 8.0) / (transfer_time * 1000.0)
-    
-    print("========== TRANSFER STATISTICS ==========")
-    print(f"DATA UNIT SIZE:    {DATA_UNIT_SIZE} Bytes")
-    print(f"TOTAL BYTES:       {total_bytes} Bytes ({total_bytes / 1024.0:.2f} KB)")
-    print(f"TRANSFER TIME:     {transfer_time:.6f} seconds")
-    print(f"DATA RATE:         {data_rate_mbps:.2f} Mbps ({throughput_kbps:.2f} Kbps)")
-    print(f"THROUGHPUT:        {(total_bytes / 1024.0) / transfer_time:.2f} KB/s")
-    print("==========================================")
+    # Output only required statistics
+    print(f"IS VARYING BATCH: {IS_VARYING_BATCH_SIZE}")
+    print(f"DATA UNIT SIZE: {DATA_UNIT_SIZE} bytes")
+    # print throughput with 3 decimal places
+    print(f"THROUGHPUT: {throughput / 1000000:.3f} Mbps")
+    print(f"TRANSFER TIME: {transfer_time * 1000:.3f} ms")
     
     sockfd.close()
     fp.close()

@@ -7,6 +7,8 @@ SERVER_IP = "127.0.0.1"
 PORT = 8080
 TIMEOUT_SEC = 2
 
+FIXED_BATCH_SIZE = 1
+
 def read_config(filename):
     """Read configuration from a text file"""
     config = {}
@@ -99,7 +101,7 @@ def main():
         if IS_VARYING_BATCH_SIZE:
             batch_size = current_batch_size
         else:
-            batch_size = 1
+            batch_size = FIXED_BATCH_SIZE
         
         packets_sent = 0
         
