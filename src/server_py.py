@@ -5,6 +5,8 @@ import time
 # Constants
 PORT = 8080
 
+FIXED_BATCH_SIZE = 1
+
 def read_config(filename):
     """Read configuration from a text file"""
     config = {}
@@ -92,7 +94,7 @@ def main():
         if IS_VARYING_BATCH_SIZE:
             packets_in_batch = current_batch_size
         else:
-            packets_in_batch = 1
+            packets_in_batch = FIXED_BATCH_SIZE
         
         # Receive the expected number of packets in this batch
         received_in_batch = 0
@@ -141,15 +143,15 @@ def main():
             total_packets += 1
             expected_seq = (expected_seq + 1) % 3
             
-            # Check if we've received all expected bytes
+            # Check if received all expected bytes
             if total_bytes >= expected_file_size:
                 break
         
-        # If we didn't receive any packets, transfer is complete
+        # didn't receive any packets, transfer is complete
         if received_in_batch == 0:
             break
         
-        # Check if we've received all expected bytes
+        # Check if received all expected bytes
         if total_bytes >= expected_file_size:
             # Send final ACK
             ack_pkt = struct.pack('BB', 1, received_in_batch)
