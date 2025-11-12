@@ -11,8 +11,10 @@
 #include <errno.h>
 #include <fcntl.h>
 
-// Constants
+// Configuration Parameters
 #define DATA_UNIT_SIZE 100 // 100 Bytes
+#define IS_VARYING_BATCH_SIZE 1
+#define MAX_BATCH_SIZE 3
 
 // Packet Structure
 typedef struct {
